@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0088cc">
+<meta name="theme-color" content="#f8f8fb">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>일본 여행 통역</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,50 +11,52 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- 위: 나(한국어) -->
-<section class="half me">
-  <div class="bar">
+<div class="sheet">
+  <div class="top">
     <button id="btnStar" class="ic" aria-label="필수 문장">★</button>
-    <button id="sceneBtn" class="scene"></button>
+    <div class="title" id="title">일본 여행 통역</div>
     <button id="btnGear" class="ic" aria-label="설정">⚙</button>
   </div>
+  <button id="sceneBtn" class="scene"></button>
   <div id="scenePick" class="chips" hidden></div>
-  <div id="meText" class="text ph">한국어</div>
+
+  <main id="talk">
+    <div id="empty">
+      <div class="placeholder">마이크를 누르고<br>상대 말을 들려주세요</div>
+    </div>
+    <section id="heard" hidden>
+      <div class="lab" id="heardLab">상대가 한 말</div>
+      <div id="heardKo" class="heard-ko"></div>
+      <div id="heardJa" class="heard-ja"></div>
+    </section>
+    <section id="cards"></section>
+    <section id="log"></section>
+  </main>
+
+  <main id="phrases" hidden></main>
+
   <form id="typeForm" hidden>
     <input id="typeInput" placeholder="하고 싶은 말을 한국어로 입력" autocomplete="off" enterkeyhint="send">
     <button>변환</button>
   </form>
-  <div class="foot">
-    <button id="btnType" class="mini" aria-label="글로 입력">⌨</button>
-    <span class="lang">한국어</span>
-    <button id="micMe" class="mic" aria-label="한국어로 말하기"><span class="mi"></span><span class="bars"><i></i><i></i><i></i></span></button>
-  </div>
-</section>
+</div>
 
-<!-- 아래: 상대(일본어) -->
-<section class="half them">
+<div class="dock">
+  <div class="who">
+    <button id="pillThem" class="pill on">상대<small>일본어 듣기</small></button>
+    <button id="btnSwap" class="swap" aria-label="바꾸기">⇄</button>
+    <button id="pillMe" class="pill">나<small>한국어로 말하기</small></button>
+  </div>
+  <div class="ctl">
+    <button id="btnLoop" class="side"><i>∞</i><span>계속 듣기</span></button>
+    <button id="btnMic" class="mic" aria-label="마이크">
+      <svg id="icoMic" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <svg id="icoStop" viewBox="0 0 24 24" fill="#fff" hidden><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+    </button>
+    <button id="btnType" class="side"><i>⌨</i><span>글로 입력</span></button>
+  </div>
   <div id="status"></div>
-  <div class="mid">
-    <div id="themText" class="text ph">日本語</div>
-    <div id="themHan" class="han"></div>
-  </div>
-  <div class="foot">
-    <button id="btnReplies" class="pillbtn" hidden>답변 3개 보기</button>
-    <button id="btnPlay" class="mini" aria-label="소리로 듣기" hidden>🔊</button>
-    <span class="lang">일본어<small>日本語</small></span>
-    <button id="micThem" class="mic" aria-label="일본어 듣기"><span class="mi"></span><span class="bars"><i></i><i></i><i></i></span></button>
-  </div>
-
-  <!-- 추가 기능: 상대 말에 대한 답변 3개 -->
-  <div id="sheet" class="sheet" hidden>
-    <div class="sheet-head"><span>이렇게 답하세요 <small>(누르면 크게 보여줍니다)</small></span><button id="sheetClose" aria-label="닫기">✕</button></div>
-    <div id="cards"></div>
-  </div>
-</section>
-
-<div id="phrases" class="page" hidden>
-  <div class="page-head"><button id="phrasesClose" aria-label="뒤로">←</button><b>필수 문장</b></div>
-  <div id="phraseList"></div>
+  <div class="meter"><div id="level"></div></div>
 </div>
 
 <div id="settings" class="modal" hidden>
@@ -65,6 +67,8 @@
     <div class="row"><button type="button" id="setCancel">닫기</button><button class="primary">저장</button></div>
   </form>
 </div>
+
+<div id="show" hidden><div id="showJa"></div><div class="show-hint">화면을 누르면 닫힙니다</div></div>
 
 <script src="kana.js"></script>
 <script src="phrases.js"></script>

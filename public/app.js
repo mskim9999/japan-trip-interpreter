@@ -4,8 +4,8 @@ let scene = localStorage.scene || '일반';
 let talk = [];        // 최근 대화 몇 줄 (답변을 만들 때 참고)
 let seq = 0;          // 확정된 말의 순번
 let iseq = 0, itimer; // 말하는 도중 번역의 순번
-let current = null;   // 아래 칸에 크게 띄운 일본어 문장
-let hasReplies = false;
+let side = 'them';    // them: 상대 말(일본어) 듣기 / me: 내 말(한국어)
+let loop = localStorage.loop === 'on'; // 계속 듣기
 
 // 주소 끝에 #server=https://… 를 붙여 열면 서버 주소를 저장한다 (GitHub Pages에서 쓸 때)
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -32,81 +32,85 @@ function status(msg, err) { $('status').textContent = msg || ''; $('status').cla
 const fail = (e) => status(e.message, true);
 
 // ---------- 화면 ----------
-function setText(el, text, extra) {
-  const n = [...text].length;
-  el.textContent = text;
-  el.className = 'text' + (n <= 10 ? '' : n <= 24 ? ' s2' : n <= 50 ? ' s3' : ' s4') + (extra ? ' ' + extra : '');
-}
-function showJa(item) { // 아래 칸: 일본어 문장 + 한글 발음
-  current = item;
-  setText($('themText'), item.ja);
-  $('themHan').textContent = item.yomi ? kanaToHangul(item.yomi) : '';
-  $('btnPlay').hidden = false;
-}
-function remember(who, ja) { talk.push(`${who}: ${ja}`); talk = talk.slice(-6); }
-function openSheet() { $('sheet').hidden = false; $('btnReplies').hidden = true; }
-function closeSheet() { $('sheet').hidden = true; $('btnReplies').hidden = !hasReplies; }
-
 function cardEl(item, cls) {
   const el = document.createElement('div');
   el.className = 'card ' + (cls || '');
   const t = document.createElement('div'); t.className = 't';
-  [['han', kanaToHangul(item.yomi)], ['ja', item.ja], ['ko', item.ko]].forEach(([c, text]) => {
+  [['han', kanaToHangul(item.yomi)], ['ko', item.ko], ['ja', item.ja]].forEach(([c, text]) => {
     const d = document.createElement('div'); d.className = c; d.textContent = text || ''; t.appendChild(d);
   });
-  const play = document.createElement('button'); play.className = 'play'; play.textContent = '🔊';
-  play.onclick = (e) => { e.stopPropagation(); speak(item.ja); };
-  el.append(t, play);
-  el.onclick = () => { // 고른 답을 크게 띄운다
-    setText($('meText'), item.ko); showJa(item); remember('나', item.ja);
-    closeSheet(); $('phrases').hidden = true; status('');
-  };
+  const a = document.createElement('div'); a.className = 'a';
+  const play = document.createElement('button'); play.textContent = '🔊'; play.onclick = () => speak(item.ja);
+  const show = document.createElement('button'); show.textContent = '👁';
+  show.onclick = () => { $('showJa').textContent = item.ja; $('show').hidden = false; };
+  a.append(play, show); el.append(t, a);
   return el;
 }
+function logLine(who, ko, ja) {
+  talk.push(`${who}: ${ja}`); talk = talk.slice(-6);
+  const row = document.createElement('div'); row.className = 'logrow';
+  const b = document.createElement('b'); b.textContent = who + ' ';
+  row.append(b, `${ko} · ${ja}`);
+  $('log').prepend(row);
+}
+// 위쪽 칸: 큰 글씨(한국어)와 작은 글씨(일본어)
+function heard(label, ko, ja, koWait, jaWait) {
+  $('empty').hidden = true; view(true);
+  $('heard').hidden = false;
+  $('heardLab').textContent = label;
+  $('heardKo').textContent = ko; $('heardKo').className = 'heard-ko' + (koWait ? ' wait' : '');
+  $('heardJa').textContent = ja; $('heardJa').className = 'heard-ja' + (jaWait ? ' wait' : '');
+}
 
-// 말하는 도중: 들리는 대로 보여 주고, 잠깐 멈출 때마다 번역을 갱신한다
+// 말하는 도중: 들리는 대로 보여 주고, 잠깐 멈출 때마다 번역을 갱신한다 (파파고 방식)
+let interimKo = '', interimJa = '';
 function onInterim(who, text) {
-  if (who === 'them') { setText($('themText'), text); $('themHan').textContent = ''; $('btnPlay').hidden = true; }
-  else setText($('meText'), text);
+  if (who === 'them') { interimJa = text; heard('상대가 말하는 중…', interimKo || '…', text, true, false); }
+  else { interimKo = text; heard('내가 말하는 중…', text, interimJa, false, true); }
   const my = ++iseq;
   clearTimeout(itimer);
   itimer = setTimeout(async () => {
     try {
       const { text: out } = await post('/api/translate', { text, target: who === 'them' ? 'ko' : 'ja', scene });
       if (my !== iseq) return;
-      if (who === 'them') setText($('meText'), out, 'wait'); else { setText($('themText'), out, 'wait'); $('themHan').textContent = ''; }
+      if (who === 'them') { interimKo = out; heard('상대가 말하는 중…', out, text, true, false); }
+      else { interimJa = out; heard('내가 말하는 중…', text, out, false, true); }
     } catch {}
   }, 350);
 }
-function stopInterim() { iseq++; clearTimeout(itimer); }
+function stopInterim() { iseq++; clearTimeout(itimer); interimKo = interimJa = ''; }
 
 // 상대 말이 끝났을 때: 번역과 답변 3개를 동시에 만든다
 async function finishThem(ja, koKnown) {
+  const guess = interimKo;
   stopInterim();
   const my = ++seq;
-  setText($('themText'), ja); $('themHan').textContent = ''; $('btnPlay').hidden = true; current = null;
+  heard('상대가 한 말', koKnown || guess || '…', ja, !koKnown, false);
   const past = talk.join('\n');
-  remember('상대', ja);
-  hasReplies = false;
   $('cards').innerHTML = '<div class="card skeleton"></div>'.repeat(3);
-  openSheet(); status('답변을 만드는 중…');
+  status('답변을 만드는 중…');
   const tr = koKnown ? Promise.resolve({ text: koKnown }) : post('/api/translate', { text: ja, target: 'ko', scene });
-  tr.then(({ text }) => { if (my === seq) setText($('meText'), text); }).catch(fail);
+  tr.then(({ text }) => { logLine('상대', text, ja); if (my === seq) heard('상대가 한 말', text, ja); }).catch(fail);
   const { replies } = await post('/api/replies', { ja, ko: koKnown || '', scene, history: past });
   if (my !== seq) return;
   $('cards').innerHTML = '';
   replies.forEach((r, i) => $('cards').appendChild(cardEl(r, 'c' + (i + 1))));
-  hasReplies = true; status('');
+  status(who ? '듣는 중…' : '');
 }
 
-// 내 말이 끝났을 때: 일본어와 한글 발음으로 바꾼다
+// 내 말이 끝났을 때: 일본어와 한글 발음 카드로 바꾼다
 async function finishMe(ko) {
   stopInterim();
   const my = ++seq;
-  setText($('meText'), ko); closeSheet(); status('일본어로 바꾸는 중…');
+  heard('내가 한 말', ko, '', false, false);
+  status('일본어로 바꾸는 중…');
   const item = await post('/api/say', { ko, scene });
   if (my !== seq) return;
-  showJa(item); remember('나', item.ja); status('');
+  heard('내가 한 말', ko, item.ja);
+  $('cards').innerHTML = '';
+  $('cards').appendChild(cardEl(item, 'mine'));
+  logLine('나', item.ko, item.ja);
+  status('');
 }
 
 // ---------- 소리 내기 ----------
@@ -131,8 +135,7 @@ async function speak(text) {
 // ---------- 듣기 ①: 실시간 인식 (말하는 도중에 글자가 나온다) ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let useSR = !!SR;
-let rec = null, who = null;
-const micBtn = (w) => $(w === 'them' ? 'micThem' : 'micMe');
+let rec = null, who = null; // who: 지금 듣고 있는 쪽
 
 function startSR(w) {
   const r = (rec = new SR());
@@ -150,9 +153,13 @@ function startSR(w) {
   r.onerror = (e) => { err = e.error; };
   r.onend = () => {
     if (rec !== r) return;
-    rec = null; who = null; micBtn(w).classList.remove('live');
+    rec = null;
+    if (!done && last) { done = true; finish(last); }
+    const quiet = !err || err === 'no-speech';
+    if (w === 'them' && loop && quiet && !playing) return startSR(w); // 계속 듣기
+    micOff();
+    if (w === 'me' && done) setSide('them');
     if (done) return;
-    if (last) return finish(last);
     if (err === 'not-allowed' || err === 'service-not-allowed') status('마이크 사용을 허용해 주세요', true);
     else if (err && err !== 'no-speech' && err !== 'aborted') { useSR = false; status('실시간 인식을 쓸 수 없어 일반 인식으로 바꿨습니다. 마이크를 다시 눌러 주세요', true); }
     else status('말소리를 못 찾았습니다');
@@ -195,12 +202,12 @@ async function startVAD() {
   await ctx.resume();
   vadOn = true; speaking = false; chunks = []; pre = [];
 }
-function stopVAD() { vadOn = false; speaking = false; if (ctx) ctx.suspend(); }
 function onAudio(e) {
   if (!vadOn || playing) return;
   const d = new Float32Array(e.inputBuffer.getChannelData(0));
   let sum = 0; for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
   const rms = Math.sqrt(sum / d.length), dur = d.length / ctx.sampleRate;
+  $('level').style.width = Math.min(100, rms * 600) + '%';
   const thr = Math.max(0.012, noise * 3);
   if (!speaking) {
     noise = noise * 0.95 + rms * 0.05;
@@ -214,47 +221,60 @@ function onAudio(e) {
     const parts = chunks, ok = voiced > 0.35, w = who;
     speaking = false; chunks = [];
     if (!ok) return;
-    stopAll(); status('알아듣는 중…');
+    const keep = w === 'them' && loop;
+    if (!keep) micOff();
+    status('알아듣는 중…');
     const wav = wavBlob(parts, ctx.sampleRate);
     const q = w === 'them' ? '/api/stt?lang=Jpn&scene=' + encodeURIComponent(scene) : '/api/stt?lang=Kor';
     api(q, wav, true).then((r) => r.json()).then((j) => {
-      if (!j.text) return status('말소리를 못 찾았습니다');
-      return w === 'them' ? finishThem(j.text, j.ko) : finishMe(j.text);
+      if (!j.text) return status(who ? '듣는 중… (말소리를 못 찾았습니다)' : '말소리를 못 찾았습니다');
+      if (w === 'them') return finishThem(j.text, j.ko);
+      return finishMe(j.text).then(() => setSide('them'));
     }).catch(fail);
   }
 }
 
 // ---------- 마이크 버튼 ----------
-function stopAll() {
+function micOff() {
   if (rec) { const r = rec; rec = null; r.onend = null; try { r.abort(); } catch {} }
-  stopVAD();
-  $('micThem').classList.remove('live'); $('micMe').classList.remove('live');
+  vadOn = false; speaking = false; if (ctx) ctx.suspend();
   who = null;
+  $('btnMic').classList.remove('live'); $('icoMic').hidden = false; $('icoStop').hidden = true;
+  $('level').style.width = '0';
 }
-async function start(w) {
-  stopAll(); stopInterim();
-  who = w; micBtn(w).classList.add('live'); closeSheet();
-  status(w === 'them' ? '상대 말을 듣는 중…' : '한국어로 말하세요…');
-  try { if (useSR) startSR(w); else await startVAD(); }
-  catch (e) { stopAll(); status('마이크를 쓸 수 없습니다: ' + e.message, true); }
+async function micOn() {
+  micOff(); stopInterim();
+  who = side;
+  $('btnMic').classList.add('live'); $('icoMic').hidden = true; $('icoStop').hidden = false;
+  status(side === 'me' ? '한국어로 말하세요…' : '듣는 중…');
+  try { if (useSR) startSR(side); else await startVAD(); }
+  catch (e) { micOff(); status('마이크를 쓸 수 없습니다: ' + e.message, true); }
 }
-$('micThem').onclick = () => (who === 'them' ? (stopAll(), status('')) : start('them'));
-$('micMe').onclick = () => (who === 'me' ? (stopAll(), status('')) : start('me'));
-$('btnPlay').onclick = () => current && speak(current.ja);
-$('btnReplies').onclick = openSheet;
-$('sheetClose').onclick = closeSheet;
+function setSide(s) {
+  side = s;
+  $('pillThem').classList.toggle('on', s === 'them'); $('pillMe').classList.toggle('on', s === 'me');
+  if (who && who !== s) { micOff(); status(''); }
+}
+$('pillThem').onclick = () => setSide('them');
+$('pillMe').onclick = () => setSide('me');
+$('btnSwap').onclick = () => setSide(side === 'them' ? 'me' : 'them');
+$('btnMic').onclick = () => (who ? (micOff(), status('')) : micOn());
+function setLoop(v) { loop = v; localStorage.loop = v ? 'on' : 'off'; $('btnLoop').classList.toggle('on', v); }
+$('btnLoop').onclick = () => setLoop(!loop);
+setLoop(loop);
 
 $('btnType').onclick = () => {
   const open = $('typeForm').hidden;
-  $('typeForm').hidden = !open;
+  $('typeForm').hidden = !open; $('btnType').classList.toggle('on', open);
   if (open) $('typeInput').focus();
 };
 $('typeForm').onsubmit = (e) => {
   e.preventDefault();
   const v = $('typeInput').value.trim(); if (!v) return;
-  $('typeInput').value = ''; $('typeInput').blur(); $('typeForm').hidden = true;
+  $('typeInput').value = ''; $('typeInput').blur();
   finishMe(v).catch(fail);
 };
+$('show').onclick = () => ($('show').hidden = true);
 
 // 상황 선택
 SCENES.forEach((s) => {
@@ -269,13 +289,17 @@ SCENES.forEach((s) => {
 $('sceneBtn').textContent = scene;
 $('sceneBtn').onclick = () => ($('scenePick').hidden = !$('scenePick').hidden);
 
-// 필수 문장
-$('btnStar').onclick = () => ($('phrases').hidden = false);
-$('phrasesClose').onclick = () => ($('phrases').hidden = true);
+// 통역 화면 / 필수 문장 화면
+function view(isTalk) {
+  $('talk').hidden = !isTalk; $('phrases').hidden = isTalk;
+  $('btnStar').classList.toggle('on', !isTalk);
+  $('title').textContent = isTalk ? '일본 여행 통역' : '필수 문장';
+}
+$('btnStar').onclick = () => view($('talk').hidden);
 for (const g in PHRASES) {
   const h = document.createElement('div'); h.className = 'group'; h.textContent = g;
-  $('phraseList').appendChild(h);
-  PHRASES[g].forEach(([ko, ja, yomi]) => $('phraseList').appendChild(cardEl({ ko, ja, yomi })));
+  $('phrases').appendChild(h);
+  PHRASES[g].forEach(([ko, ja, yomi]) => $('phrases').appendChild(cardEl({ ko, ja, yomi })));
 }
 
 // 설정

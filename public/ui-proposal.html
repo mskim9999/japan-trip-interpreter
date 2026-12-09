@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI 제안 — 일본 여행 통역</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px 40px; background: #dfe1e6; color: #1b1d22;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; text-align: center; }
+  .sub { text-align: center; color: #5b606b; font-size: 14px; margin-bottom: 22px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; }
+  figure { margin: 0; }
+  figcaption { text-align: center; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+  .phone { width: 340px; height: 770px; background: #eeeef1; border-radius: 34px; border: 8px solid #1b1d22;
+    display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  /* 위쪽 흰 면 (구글 번역의 둥근 종이) */
+  .sheet { flex: 1; background: #f8f8fb; border-radius: 0 0 30px 30px; display: flex; flex-direction: column; min-height: 0; }
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 0; }
+  .top .ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; }
+  .title { font-weight: 800; font-size: 17px; }
+  .scene { margin: 8px auto 0; padding: 6px 16px; border-radius: 99px; background: #e9eaef; font-size: 13px; font-weight: 700; }
+  .scene span { color: #8a8f9a; font-weight: 400; }
+  .body { flex: 1; padding: 16px 18px 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .placeholder { font-size: 26px; line-height: 1.4; word-break: keep-all; color: #a3a7b1; font-weight: 500; margin-top: 18px; }
+  .hint { margin-top: 18px; display: inline-flex; gap: 8px; align-items: center; padding: 10px 16px; border-radius: 99px; background: #e3e6ee; font-size: 14px; color: #444a57; align-self: flex-start; }
+  .lab { font-size: 12px; color: #8a8f9a; margin-bottom: 3px; }
+  .heard-ko { font-size: 24px; font-weight: 800; line-height: 1.3; }
+  .heard-ja { font-size: 14px; color: #6b7180; margin-top: 4px; }
+  .cards { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  /* 답변 카드 (파파고의 색 블록) */
+  .card { border-radius: 16px; padding: 7px 10px 7px 14px; color: #fff; display: flex; align-items: center; gap: 8px; }
+  .c1 { background: #1fd163; } .c2 { background: #31b8fb; } .c3 { background: #1767f2; }
+  .card .t { flex: 1; min-width: 0; }
+  .card .tag { font-size: 11px; font-weight: 700; opacity: .9; }
+  .card .han { font-size: 18px; font-weight: 800; line-height: 1.25; margin: 1px 0; word-break: keep-all; }
+  .card .ko { font-size: 13px; opacity: .95; }
+  .card .ja { font-size: 12px; opacity: .8; }
+  .card .a { display: flex; flex-direction: column; gap: 5px; }
+  .card .a b { width: 38px; height: 34px; border-radius: 10px; background: rgba(255,255,255,.25); display: grid; place-items: center; font-size: 16px; font-weight: 400; }
+  .grab { width: 44px; height: 5px; border-radius: 3px; background: #c9ccd4; margin: 6px auto 8px; }
+  /* 아래 조작부 (구글 번역의 엄지 영역) */
+  .dock { padding: 12px 18px 18px; }
+  .who { display: flex; align-items: center; gap: 8px; }
+  .pill { flex: 1; text-align: center; padding: 12px 4px; border-radius: 16px; background: #f8f8fb; font-size: 14px; font-weight: 700; }
+  .pill small { display: block; font-weight: 400; font-size: 11px; color: #8a8f9a; }
+  .pill.on { background: #1767f2; color: #fff; } .pill.on small { color: #d5e3ff; }
+  .swap { font-size: 18px; color: #444a57; }
+  .ctl { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 16px; padding: 0 10px; }
+  .side { text-align: center; font-size: 11px; color: #5b606b; width: 76px; }
+  .side i { display: grid; place-items: center; width: 50px; height: 50px; margin: 0 auto 5px; border-radius: 50%; background: #dfe2ea; font-style: normal; font-size: 21px; }
+  .mic { width: 88px; height: 88px; border-radius: 50%; background: #1fd163; display: grid; place-items: center; box-shadow: 0 6px 16px rgba(31,209,99,.4); }
+  .mic.live { background: #f0443e; box-shadow: 0 0 0 10px rgba(240,68,62,.18); }
+  .mic svg { width: 38px; height: 38px; }
+  .status { text-align: center; font-size: 12px; color: #5b606b; margin-top: 8px; height: 14px; }
+  .notes { max-width: 760px; margin: 30px auto 0; background: #fff; border-radius: 16px; padding: 18px 22px; font-size: 14px; line-height: 1.7; }
+  .notes h2 { font-size: 15px; margin: 0 0 6px; }
+  .notes ul { margin: 0 0 12px; padding-left: 18px; }
+</style>
+</head>
+<body>
+<h1>UI 제안 — 파파고 + 구글 번역 혼합안</h1>
+<div class="sub">정지 화면 시안입니다. 버튼은 동작하지 않습니다.</div>
+
+<div class="row">
+  <figure>
+    <figcaption>① 대기 화면</figcaption>
+    <div class="phone">
+      <div class="sheet">
+        <div class="top"><div class="ic">★</div><div class="title">일본 여행 통역</div><div class="ic">⚙</div></div>
+        <div class="scene">식당 <span>▾</span></div>
+        <div class="body">
+          <div class="placeholder">마이크를 누르고<br>상대 말을 들려주세요</div>
+          <div class="hint">⌨ 하고 싶은 말을 글로 입력</div>
+        </div>
+        <div class="grab"></div>
+      </div>
+      <div class="dock">
+        <div class="who">
+          <div class="pill on">상대<small>일본어 듣기</small></div><div class="swap">⇄</div><div class="pill">나<small>한국어로 말하기</small></div>
+        </div>
+        <div class="ctl">
+          <div class="side"><i>∞</i>계속 듣기</div>
+          <div class="mic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+          <div class="side"><i>⌨</i>글로 입력</div>
+        </div>
+        <div class="status"></div>
+      </div>
+    </div>
+  </figure>
+
+  <figure>
+    <figcaption>② 상대 말을 들은 뒤</figcaption>
+    <div class="phone">
+      <div class="sheet">
+        <div class="top"><div class="ic">★</div><div class="title">일본 여행 통역</div><div class="ic">⚙</div></div>
+        <div class="scene">식당 <span>▾</span></div>
+        <div class="body">
+          <div class="lab">상대가 한 말</div>
+          <div class="heard-ko">매장에서 드시나요?</div>
+          <div class="heard-ja">店内でお召し上がりですか？</div>
+          <div class="cards">
+            <div class="card c1"><div class="t"><div class="han">하이, 코꼬데 타베마스</div><div class="ko">네, 여기서 먹을게요</div><div class="ja">はい、ここで食べます</div></div><div class="a"><b>🔊</b><b>👁</b></div></div>
+            <div class="card c2"><div class="t"><div class="han">이-에, 모찌까에리데 오네가이시마스</div><div class="ko">아니요, 포장해 주세요</div><div class="ja">いいえ、持ち帰りでお願いします</div></div><div class="a"><b>🔊</b><b>👁</b></div></div>
+            <div class="card c3"><div class="t"><div class="han">모- 이찌도 오네가이시마스</div><div class="ko">한 번 더 말해 주세요</div><div class="ja">もう一度お願いします</div></div><div class="a"><b>🔊</b><b>👁</b></div></div>
+          </div>
+        </div>
+        <div class="grab"></div>
+      </div>
+      <div class="dock">
+        <div class="who">
+          <div class="pill on">상대<small>일본어 듣기</small></div><div class="swap">⇄</div><div class="pill">나<small>한국어로 말하기</small></div>
+        </div>
+        <div class="ctl">
+          <div class="side"><i>∞</i>계속 듣기</div>
+          <div class="mic live"><svg viewBox="0 0 24 24" fill="#fff"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></div>
+          <div class="side"><i>⌨</i>글로 입력</div>
+        </div>
+        <div class="status">듣는 중…</div>
+      </div>
+    </div>
+  </figure>
+</div>
+
+<div class="notes">
+  <h2>파파고에서 가져온 것</h2>
+  <ul>
+    <li>기능마다 색이 다른 큰 블록: 답변 3안을 초록(네)·하늘(아니요)·파랑(되묻기)으로 구분해 글을 읽기 전에 색으로 고른다.</li>
+    <li>밝은 바탕에 굵은 글씨: 야외에서도 잘 보인다.</li>
+    <li>가운데 ⇄ 전환: 상대 말과 내 말을 한 번에 바꾼다.</li>
+  </ul>
+  <h2>구글 번역에서 가져온 것</h2>
+  <ul>
+    <li>아래쪽 가운데의 큰 원형 마이크 하나: 한 손 엄지로 누른다. 양옆 작은 버튼은 「계속 듣기」와 「글로 입력」.</li>
+    <li>위는 내용, 아래는 조작으로 나눈 둥근 종이 모양 화면.</li>
+    <li>빈 화면의 큰 안내 문구, 왼쪽 위 ★(필수 문장 모음), 제목 아래 알약 버튼(상황 선택).</li>
+  </ul>
+  <h2>지금 화면과 달라지는 점</h2>
+  <ul>
+    <li>어두운 바탕 → 밝은 바탕.</li>
+    <li>맨 아래 버튼 2개 + 입력칸 → 큰 마이크 1개 + 작은 버튼 2개. 입력칸은 「글로 입력」을 누를 때만 나온다.</li>
+    <li>위쪽 상황 7개 줄과 탭 → 알약 버튼 1개와 ★로 줄여 내용 자리를 넓힌다.</li>
+    <li>지난 대화 목록은 종이 아래 손잡이를 끌어올리면 나온다.</li>
+  </ul>
+</div>
+</body>
+</html>

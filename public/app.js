@@ -113,17 +113,30 @@ async function finishThem(ja, koKnown, startedAt) {
   const { replies } = await post('/api/replies', { ja, ko: koKnown || '', scene, history: past });
   if (my !== seq) return; // 그사이 새 문장이 끝났으면 새 문장의 답변만 보여 준다
   $('cards').innerHTML = '';
-  // 상대 말에 내용이 여러 개면 내용별로 제목을 달아 3개씩 보여 준다
-  const many = new Set(replies.map((r) => r.topic || '')).size > 1;
-  let topic = null, n = 0;
-  replies.forEach((r) => {
-    if (many && r.topic !== topic) {
-      topic = r.topic; n = 0;
-      const h = document.createElement('div'); h.className = 'topic'; h.textContent = topic;
-      $('cards').appendChild(h);
-    }
-    $('cards').appendChild(cardEl(r, 'c' + ((n++ % 3) + 1)));
-  });
+  // 상대 말에 질문이 여러 개면: 위에 질문 목록(누르면 그 질문의 답만 보임, 다시 누르면 전체), 아래에 질문별 답 3개
+  const topics = [...new Set(replies.map((r) => r.topic || ''))];
+  if (topics.length < 2) replies.forEach((r, i) => $('cards').appendChild(cardEl(r, 'c' + ((i % 3) + 1))));
+  else {
+    const btns = [], groups = [];
+    let picked = -1;
+    const draw = () => {
+      btns.forEach((b, i) => b.classList.toggle('on', i === picked));
+      groups.forEach((g, i) => { g.hidden = picked >= 0 && i !== picked; g.firstChild.hidden = picked >= 0; });
+      toBottom();
+    };
+    topics.forEach((t, i) => {
+      const b = document.createElement('button'); b.className = 'qbtn'; b.textContent = t;
+      b.onclick = () => { picked = picked === i ? -1 : i; draw(); };
+      btns.push(b); $('cards').appendChild(b);
+    });
+    topics.forEach((t) => {
+      const g = document.createElement('div'); g.className = 'qgroup';
+      const h = document.createElement('div'); h.className = 'topic'; h.textContent = t;
+      g.appendChild(h);
+      replies.filter((r) => (r.topic || '') === t).forEach((r, k) => g.appendChild(cardEl(r, 'c' + ((k % 3) + 1))));
+      groups.push(g); $('cards').appendChild(g);
+    });
+  }
   status(who ? '듣는 중…' : ''); toBottom();
 }
 

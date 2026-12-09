@@ -1,6 +1,6 @@
 // 화면 파일을 폰에 저장해 두어, 인터넷이 끊겨도 「필수 문장」은 열리게 한다.
-const CACHE = 'tongyeok-v5';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'kana.js', 'phrases.js', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'tongyeok-v6';
+const FILES = ['./', 'index.html', 'style.css?v=6', 'app.js?v=6', 'kana.js?v=6', 'phrases.js?v=6', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {

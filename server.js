@@ -218,6 +218,10 @@ http.createServer(async (req, res) => {
         return json(200, { text, ko });
       }
       const data = JSON.parse(body.toString('utf8') || '{}');
+      if (url.pathname === '/api/translate') {
+        const toKo = data.target !== 'ja';
+        return json(200, { text: await translate(String(data.text || '').slice(0, 500), toKo ? 'ja' : 'ko', toKo ? 'ko' : 'ja', data.scene) });
+      }
       if (url.pathname === '/api/replies') return json(200, { replies: await replies(data) });
       if (url.pathname === '/api/say') return json(200, await say(data));
       if (url.pathname === '/api/tts') {

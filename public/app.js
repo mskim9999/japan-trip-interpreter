@@ -3,7 +3,6 @@ const SCENES = ['일반', '식당', '호텔', '교통', '쇼핑', '편의점', '
 let scene = localStorage.scene || '일반';
 let talk = [];        // 최근 대화 몇 줄 (답변을 만들 때 참고)
 let seq = 0;          // 확정된 말의 순번
-let iseq = 0, itimer; // 말하는 도중 번역의 순번
 let side = 'them';    // them: 상대 말(일본어) 듣기 / me: 내 말(한국어)
 let loop = localStorage.loop === 'on'; // 계속 듣기
 
@@ -46,71 +45,77 @@ function cardEl(item, cls) {
   a.append(play, show); el.append(t, a);
   return el;
 }
-function logLine(who, ko, ja) {
-  talk.push(`${who}: ${ja}`); talk = talk.slice(-6);
-  const row = document.createElement('div'); row.className = 'logrow';
-  const b = document.createElement('b'); b.textContent = who + ' ';
-  row.append(b, `${ko} · ${ja}`);
-  $('log').prepend(row);
-}
-// 위쪽 칸: 큰 글씨(한국어)와 작은 글씨(일본어)
-function heard(label, ko, ja, koWait, jaWait) {
+function remember(who, ja) { talk.push(`${who}: ${ja}`); talk = talk.slice(-6); }
+
+// 대화 기록: 문장마다 한 칸씩 아래로 쌓인다. 지난 문장은 지워지지 않는다.
+let live = null; // 지금 말하는 중인 칸
+function entry(who) {
   $('empty').hidden = true; view(true);
-  $('heard').hidden = false;
-  $('heardLab').textContent = label;
-  $('heardKo').textContent = ko; $('heardKo').className = 'heard-ko' + (koWait ? ' wait' : '');
-  $('heardJa').textContent = ja; $('heardJa').className = 'heard-ja' + (jaWait ? ' wait' : '');
+  const el = document.createElement('div'); el.className = 'entry ' + who;
+  const lab = document.createElement('div'); lab.className = 'lab'; lab.textContent = who === 'them' ? '상대' : '나';
+  const ko = document.createElement('div'); ko.className = 'eko';
+  const ja = document.createElement('div'); ja.className = 'eja';
+  el.append(lab, ko, ja);
+  $('feed').appendChild(el);
+  while ($('feed').children.length > 40) $('feed').firstChild.remove();
+  return { el, ko, ja, who, final: false };
 }
+function put(node, text, wait) { node.textContent = text; node.classList.toggle('wait', !!wait); }
+function toBottom() { const t = $('talk'); t.scrollTop = t.scrollHeight; }
+const openEntry = (who) => (live && live.who === who && !live.final ? live : entry(who));
 
-// 말하는 도중: 들리는 대로 보여 주고, 잠깐 멈출 때마다 번역을 갱신한다 (파파고 방식)
-let interimKo = '', interimJa = '';
+// 말하는 도중 번역: 멈추기를 기다리지 않고, 앞 번역이 끝나는 대로 가장 최근 글자를 바로 번역한다
+let tBusy = false, tNext = null;
+function translateLive(e, text) { tNext = { e, text }; pump(); }
+async function pump() {
+  if (tBusy || !tNext) return;
+  const { e, text } = tNext; tNext = null; tBusy = true;
+  try {
+    const { text: out } = await post('/api/translate', { text, target: e.who === 'them' ? 'ko' : 'ja', scene });
+    if (!e.final) { put(e.who === 'them' ? e.ko : e.ja, out, true); toBottom(); }
+  } catch {}
+  tBusy = false; pump();
+}
 function onInterim(who, text) {
-  if (who === 'them') { interimJa = text; heard('상대가 말하는 중…', interimKo || '…', text, true, false); }
-  else { interimKo = text; heard('내가 말하는 중…', text, interimJa, false, true); }
-  const my = ++iseq;
-  clearTimeout(itimer);
-  itimer = setTimeout(async () => {
-    try {
-      const { text: out } = await post('/api/translate', { text, target: who === 'them' ? 'ko' : 'ja', scene });
-      if (my !== iseq) return;
-      if (who === 'them') { interimKo = out; heard('상대가 말하는 중…', out, text, true, false); }
-      else { interimJa = out; heard('내가 말하는 중…', text, out, false, true); }
-    } catch {}
-  }, 350);
+  live = openEntry(who);
+  if (who === 'them') { put(live.ja, text); if (!live.ko.textContent) put(live.ko, '…', true); }
+  else put(live.ko, text);
+  translateLive(live, text); toBottom();
 }
-function stopInterim() { iseq++; clearTimeout(itimer); interimKo = interimJa = ''; }
+function stopInterim() { tNext = null; if (live) live.final = true; live = null; }
 
-// 상대 말이 끝났을 때: 번역과 답변 3개를 동시에 만든다
+// 상대 말이 끝났을 때: 번역과 답변 3개를 동시에 만든다. 번역은 그 문장 칸에 그대로 남는다.
 async function finishThem(ja, koKnown) {
-  const guess = interimKo;
-  stopInterim();
+  const e = openEntry('them'); e.final = true; live = null; tNext = null;
   const my = ++seq;
-  heard('상대가 한 말', koKnown || guess || '…', ja, !koKnown, false);
+  put(e.ja, ja);
+  if (koKnown) put(e.ko, koKnown);
+  else if (!e.ko.textContent || e.ko.textContent === '…') put(e.ko, '번역 중…', true); // 도중 번역이 있으면 그대로 둔다
   const past = talk.join('\n');
+  remember('상대', ja);
   $('cards').innerHTML = '<div class="card skeleton"></div>'.repeat(3);
-  status('답변을 만드는 중…');
-  const tr = koKnown ? Promise.resolve({ text: koKnown }) : post('/api/translate', { text: ja, target: 'ko', scene });
-  tr.then(({ text }) => { logLine('상대', text, ja); if (my === seq) heard('상대가 한 말', text, ja); }).catch(fail);
+  status('답변을 만드는 중…'); toBottom();
+  if (!koKnown) post('/api/translate', { text: ja, target: 'ko', scene }).then(({ text }) => put(e.ko, text)).catch(fail);
   const { replies } = await post('/api/replies', { ja, ko: koKnown || '', scene, history: past });
-  if (my !== seq) return;
+  if (my !== seq) return; // 그사이 새 문장이 끝났으면 새 문장의 답변만 보여 준다
   $('cards').innerHTML = '';
   replies.forEach((r, i) => $('cards').appendChild(cardEl(r, 'c' + (i + 1))));
-  status(who ? '듣는 중…' : '');
+  status(who ? '듣는 중…' : ''); toBottom();
 }
 
-// 내 말이 끝났을 때: 일본어와 한글 발음 카드로 바꾼다
+// 내 말이 끝났을 때: 그 칸에 일본어와 한글 발음 카드를 붙인다
 async function finishMe(ko) {
-  stopInterim();
+  const e = openEntry('me'); e.final = true; live = null; tNext = null;
   const my = ++seq;
-  heard('내가 한 말', ko, '', false, false);
-  status('일본어로 바꾸는 중…');
-  const item = await post('/api/say', { ko, scene });
-  if (my !== seq) return;
-  heard('내가 한 말', ko, item.ja);
+  put(e.ko, ko);
   $('cards').innerHTML = '';
-  $('cards').appendChild(cardEl(item, 'mine'));
-  logLine('나', item.ko, item.ja);
-  status('');
+  status('일본어로 바꾸는 중…'); toBottom();
+  const item = await post('/api/say', { ko, scene });
+  e.ko.remove(); e.ja.remove();
+  e.el.appendChild(cardEl(item, 'mine'));
+  remember('나', item.ja);
+  if (my === seq) status('');
+  toBottom();
 }
 
 // ---------- 소리 내기 ----------

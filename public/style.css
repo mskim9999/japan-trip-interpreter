@@ -86,3 +86,13 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 10px; }
 #showJa { font-size: 11vw; font-weight: 700; line-height: 1.4; text-align: center; word-break: break-all; }
 .show-hint { position: absolute; bottom: 20px; font-size: 13px; color: #999; }
 .heard-ko.wait, .heard-ja.wait { opacity: .55; }
+
+/* 대화 기록: 지난 문장은 작게, 가장 최근 문장은 크게 */
+.entry { margin-bottom: 12px; }
+.entry.me .lab { color: #17a34f; }
+.entry .eko { font-size: 17px; font-weight: 700; color: #444a57; line-height: 1.35; word-break: keep-all; }
+.entry .eja { font-size: 13px; color: #7b8190; margin-top: 2px; }
+.entry:last-child .eko { font-size: 27px; font-weight: 800; color: #1b1d22; line-height: 1.3; }
+.entry:last-child .eja { font-size: 15px; }
+.entry .wait { opacity: .55; }
+#cards { margin-top: 4px; }

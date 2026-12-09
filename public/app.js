@@ -76,26 +76,40 @@ async function pump() {
   } catch {}
   tBusy = false; pump();
 }
+// 상대가 문장을 끊어 말하면(앞 문장이 끝나고 4초 안에 다시 말하면) 같은 칸에 이어 붙인다
+const MERGE_MS = 4000;
+let lastThem = null; // 방금 끝난 상대 문장 { e, ja, t }
+const liveThem = () => live && live.who === 'them' && !live.final;
+function resume(startedAt) {
+  if (liveThem() || !lastThem || (startedAt || Date.now()) - lastThem.t > MERGE_MS) return null;
+  const e = lastThem.e; e.base = lastThem.ja; e.final = false; lastThem = null;
+  seq++; talk.pop(); // 앞 문장만으로 만들던 답변은 버린다
+  return e;
+}
 function onInterim(who, text) {
-  live = openEntry(who);
-  if (who === 'them') { put(live.ja, text); if (!live.ko.textContent) put(live.ko, '…', true); }
-  else put(live.ko, text);
-  translateLive(live, text); toBottom();
+  if (who === 'them') live = resume() || openEntry('them'); else live = openEntry('me');
+  const full = live.base ? live.base + ' ' + text : text;
+  if (who === 'them') { put(live.ja, full); if (!live.ko.textContent) put(live.ko, '…', true); }
+  else put(live.ko, full);
+  translateLive(live, full); toBottom();
 }
 function stopInterim() { tNext = null; if (live) live.final = true; live = null; }
 
 // 상대 말이 끝났을 때: 번역과 답변 3개를 동시에 만든다. 번역은 그 문장 칸에 그대로 남는다.
-async function finishThem(ja, koKnown) {
-  const e = openEntry('them'); e.final = true; live = null; tNext = null;
-  const my = ++seq;
+async function finishThem(ja, koKnown, startedAt) {
+  const e = resume(startedAt) || openEntry('them'); e.final = true; live = null; tNext = null;
+  if (e.base) { ja = e.base + ' ' + ja; koKnown = ''; e.base = ''; } // 앞 문장과 합친 전체로 번역·답변한다
+  const my = ++seq, ver = (e.ver = (e.ver || 0) + 1);
   put(e.ja, ja);
   if (koKnown) put(e.ko, koKnown);
-  else if (!e.ko.textContent || e.ko.textContent === '…') put(e.ko, '번역 중…', true); // 도중 번역이 있으면 그대로 둔다
+  else if (!e.ko.textContent || e.ko.textContent === '…') put(e.ko, '번역 중…', true);
+  else put(e.ko, e.ko.textContent, true); // 도중 번역이 있으면 흐리게 그대로 둔다
+  lastThem = { e, ja, t: Date.now() };
   const past = talk.join('\n');
   remember('상대', ja);
   $('cards').innerHTML = '<div class="card skeleton"></div>'.repeat(3);
   status('답변을 만드는 중…'); toBottom();
-  if (!koKnown) post('/api/translate', { text: ja, target: 'ko', scene }).then(({ text }) => put(e.ko, text)).catch(fail);
+  if (!koKnown) post('/api/translate', { text: ja, target: 'ko', scene }).then(({ text }) => { if (e.ver === ver && e.final) put(e.ko, text); }).catch(fail);
   const { replies } = await post('/api/replies', { ja, ko: koKnown || '', scene, history: past });
   if (my !== seq) return; // 그사이 새 문장이 끝났으면 새 문장의 답변만 보여 준다
   $('cards').innerHTML = '';
@@ -105,7 +119,7 @@ async function finishThem(ja, koKnown) {
 
 // 내 말이 끝났을 때: 그 칸에 일본어와 한글 발음 카드를 붙인다
 async function finishMe(ko) {
-  const e = openEntry('me'); e.final = true; live = null; tNext = null;
+  const e = openEntry('me'); e.final = true; live = null; tNext = null; lastThem = null;
   const my = ++seq;
   put(e.ko, ko);
   $('cards').innerHTML = '';
@@ -161,10 +175,10 @@ function startSR(w) {
     rec = null;
     if (!done && last) { done = true; finish(last); }
     const quiet = !err || err === 'no-speech';
-    if (w === 'them' && loop && quiet && !playing) return startSR(w); // 계속 듣기
+    if (w === 'them' && loop && quiet && !playing && !r.manual) return startSR(w); // 계속 듣기
     micOff();
     if (w === 'me' && done) setSide('them');
-    if (done) return;
+    if (done || r.manual) return status(done ? $('status').textContent : '');
     if (err === 'not-allowed' || err === 'service-not-allowed') status('마이크 사용을 허용해 주세요', true);
     else if (err && err !== 'no-speech' && err !== 'aborted') { useSR = false; status('실시간 인식을 쓸 수 없어 일반 인식으로 바꿨습니다. 마이크를 다시 눌러 주세요', true); }
     else status('말소리를 못 찾았습니다');
@@ -217,26 +231,27 @@ function onAudio(e) {
   if (!speaking) {
     noise = noise * 0.95 + rms * 0.05;
     pre.push(d); if (pre.length > 3) pre.shift();
-    if (rms > thr) { speaking = true; chunks = pre.slice(); pre = []; silence = 0; voiced = dur; }
+    if (rms > thr) { speaking = true; speechStart = Date.now(); chunks = pre.slice(); pre = []; silence = 0; voiced = dur; }
     return;
   }
   chunks.push(d);
   if (rms < thr * 0.7) silence += dur; else { silence = 0; voiced += dur; }
-  if (silence > 0.8 || chunks.length * dur > 15) {
-    const parts = chunks, ok = voiced > 0.35, w = who;
-    speaking = false; chunks = [];
-    if (!ok) return;
-    const keep = w === 'them' && loop;
-    if (!keep) micOff();
-    status('알아듣는 중…');
-    const wav = wavBlob(parts, ctx.sampleRate);
-    const q = w === 'them' ? '/api/stt?lang=Jpn&scene=' + encodeURIComponent(scene) : '/api/stt?lang=Kor';
-    api(q, wav, true).then((r) => r.json()).then((j) => {
-      if (!j.text) return status(who ? '듣는 중… (말소리를 못 찾았습니다)' : '말소리를 못 찾았습니다');
-      if (w === 'them') return finishThem(j.text, j.ko);
-      return finishMe(j.text).then(() => setSide('them'));
-    }).catch(fail);
-  }
+  if (silence > 0.8 || chunks.length * dur > 15) flushVAD(false);
+}
+let speechStart = 0;
+function flushVAD(manual) { // 지금까지 녹음한 말을 서버로 보낸다
+  const parts = chunks, ok = voiced > (manual ? 0.15 : 0.35), w = who, started = speechStart;
+  speaking = false; chunks = [];
+  if (manual || !(w === 'them' && loop)) micOff();
+  if (!ok) { if (manual) status(''); return; }
+  status('알아듣는 중…');
+  const wav = wavBlob(parts, ctx.sampleRate);
+  const q = w === 'them' ? '/api/stt?lang=Jpn&scene=' + encodeURIComponent(scene) : '/api/stt?lang=Kor';
+  api(q, wav, true).then((r) => r.json()).then((j) => {
+    if (!j.text) return status(who ? '듣는 중… (말소리를 못 찾았습니다)' : '말소리를 못 찾았습니다');
+    if (w === 'them') return finishThem(j.text, j.ko, started);
+    return finishMe(j.text).then(() => setSide('them'));
+  }).catch(fail);
 }
 
 // ---------- 마이크 버튼 ----------
@@ -246,6 +261,18 @@ function micOff() {
   who = null;
   $('btnMic').classList.remove('live'); $('icoMic').hidden = false; $('icoStop').hidden = true;
   $('level').style.width = '0';
+}
+function micStop() { // 듣는 도중에 누르면: 거기까지 들은 말로 번역하고 답변을 만든다
+  if (rec) {
+    const r = rec; r.manual = true;
+    $('btnMic').classList.remove('live'); $('icoMic').hidden = false; $('icoStop').hidden = true;
+    status('마무리하는 중…');
+    try { r.stop(); } catch {}
+    setTimeout(() => { if (rec === r && r.onend) r.onend(); }, 2500); // 인식기가 끝났다고 알려 주지 않을 때
+    return;
+  }
+  if (vadOn && speaking && chunks.length) return flushVAD(true);
+  micOff(); status('');
 }
 async function micOn() {
   micOff(); stopInterim();
@@ -258,12 +285,13 @@ async function micOn() {
 function setSide(s) {
   side = s;
   $('pillThem').classList.toggle('on', s === 'them'); $('pillMe').classList.toggle('on', s === 'me');
+  if (s === 'me') lastThem = null;
   if (who && who !== s) { micOff(); status(''); }
 }
 $('pillThem').onclick = () => setSide('them');
 $('pillMe').onclick = () => setSide('me');
 $('btnSwap').onclick = () => setSide(side === 'them' ? 'me' : 'them');
-$('btnMic').onclick = () => (who ? (micOff(), status('')) : micOn());
+$('btnMic').onclick = () => (who ? micStop() : micOn());
 function setLoop(v) { loop = v; localStorage.loop = v ? 'on' : 'off'; $('btnLoop').classList.toggle('on', v); }
 $('btnLoop').onclick = () => setLoop(!loop);
 setLoop(loop);

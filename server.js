@@ -141,6 +141,29 @@ async function fixYomi(item) {
   return item;
 }
 
+// 글자만 받는 짧은 호출
+async function chat(system, user, maxTokens) {
+  const r = await check(await fetch(URLS.studio, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${STUDIO}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: user }], maxTokens, temperature: 0.3 }),
+  }), '답변 생성');
+  return (await r.json()).result.message.content.trim();
+}
+// 읽는 법 붙이기: Google 로마자 표기를 먼저 쓰고, 안 된 문장만 AI에게 한 번에 묻는다
+async function withYomi(list) {
+  await Promise.all(list.map(async (x) => { x.yomi = (await yomiOf(x.ja)) || ''; }));
+  const miss = list.filter((x) => !x.yomi);
+  if (miss.length) {
+    try {
+      const out = (await chat('일본어 문장의 읽는 법을 적는다. ' + YOMI_RULE.replace('yomi에는 ja 문장', '각 줄에는 그 문장') + ' 입력과 같은 줄 수로, 읽는 법만 출력한다.',
+        miss.map((x) => x.ja).join('\n'), 300)).split('\n').filter((l) => l.trim());
+      miss.forEach((x, i) => { x.yomi = (out[i] || '').trim(); });
+    } catch {}
+  }
+  return list;
+}
+
 const YOMI_RULE =
   'yomi에는 ja 문장 전체의 읽는 법을 히라가나로만 적는다. 한자·가타카나·숫자·영문도 모두 히라가나로 바꾼다. ' +
   '단어와 단어 사이는 한 칸 띄운다. 조사 は는 わ, へ는 え, を는 お처럼 실제 발음대로 적는다.';
@@ -161,8 +184,17 @@ async function replies({ ja, ko, scene, history }) {
     '- 설명 없이 JSON만 출력한다: {"replies":[{"ko":"","ja":"","yomi":""},{"ko":"","ja":"","yomi":""},{"ko":"","ja":"","yomi":""}]}';
   const user =
     `상황: ${scene || '일반'}\n` + (history ? `앞선 대화:\n${history}\n` : '') +
-    `일본인이 한 말: ${ja}\n한국어 번역: ${ko || ''}`;
-  const list = (await studioJson(system, user, SCHEMA_REPLIES, (o) => Array.isArray(o.replies) && o.replies.length >= 3 && o.replies.every((x) => x && x.ja && x.ko))).replies || [];
+    `일본인이 한 말: ${ja}` + (ko ? `\n한국어 번역: ${ko}` : '');
+  // 빠른 길: 읽는 법 없이 「일본어 | 한국어 뜻」 3줄만 받는다(글자 수가 줄어 빨라진다). 읽는 법은 따로 붙인다.
+  try {
+    const fast = system.replace(/- ko에는[\s\S]*$/, '') +
+      '- 출력은 정확히 3줄. 각 줄은 「일본어 문장 | 한국어 뜻」 형식으로만 쓴다. 번호·설명·따옴표·읽는 법은 쓰지 않는다.';
+    const lines = (await chat(fast, user, 220)).split('\n')
+      .map((l) => l.replace(/^[\s\-*\d.)]+/, '').split('|').map((s) => s.trim().replace(/^[「"']|[」"']$/g, '')))
+      .filter((p) => p.length >= 2 && /[぀-ヿ一-鿿]/.test(p[0]) && p[1]);
+    if (lines.length >= 3) return withYomi(lines.slice(0, 3).map(([j, k]) => ({ ko: k, ja: j, yomi: '' })));
+  } catch (e) { console.error('빠른 답변 실패:', e.message); }
+  const list =(await studioJson(system, user, SCHEMA_REPLIES, (o) => Array.isArray(o.replies) && o.replies.length >= 3 && o.replies.every((x) => x && x.ja && x.ko))).replies || [];
   return Promise.all(list.slice(0, 3).map((x) => fixYomi(typeof x === 'string' ? { ko: '', ja: x, yomi: '' } : x)));
 }
 
@@ -171,6 +203,11 @@ async function say({ ko, scene }) {
   const system =
     '너는 일본을 여행 중인 한국인 여행자의 통역 도우미다. 여행자가 한국어로 한 말을, 일본 현지에서 자연스럽고 공손한(です・ます체) 일본어 한두 문장으로 옮긴다.\n' +
     '- ' + YOMI_RULE + '\n- 설명 없이 JSON만 출력한다: {"ja":"","yomi":""}';
+  try { // 빠른 길: 일본어 문장만 받고 읽는 법은 따로 붙인다
+    const ja = (await chat(system.replace(/\n- [\s\S]*$/, '\n- 번역한 일본어 문장만 출력한다. 설명·따옴표·읽는 법은 쓰지 않는다.'),
+      `상황: ${scene || '일반'}\n여행자가 하려는 말: ${ko}`, 150)).split('\n')[0].replace(/^[「"']|[」"']$/g, '');
+    if (/[぀-ヿ一-鿿]/.test(ja)) return (await withYomi([{ ko, ja, yomi: '' }]))[0];
+  } catch (e) { console.error('빠른 변환 실패:', e.message); }
   const out = await studioJson(system, `상황: ${scene || '일반'}\n여행자가 하려는 말: ${ko}`, SCHEMA_SAY, (o) => o && o.ja);
   return fixYomi({ ko, ja: out.ja, yomi: out.yomi });
 }

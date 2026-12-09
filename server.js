@@ -168,7 +168,29 @@ const YOMI_RULE =
   'yomi에는 ja 문장 전체의 읽는 법을 히라가나로만 적는다. 한자·가타카나·숫자·영문도 모두 히라가나로 바꾼다. ' +
   '단어와 단어 사이는 한 칸 띄운다. 조사 は는 わ, へ는 え, を는 お처럼 실제 발음대로 적는다.';
 
-async function replies({ ja, ko, scene, history }) {
+// 상대 말에 질문이 여러 개 들어 있으면 질문마다 나눈다 (최대 3개). 질문이 하나 이하면 나누지 않는다.
+function splitQuestions(text) {
+  const parts = String(text)
+    .replace(/(ですか|ますか|でしょうか|ませんか)(?=[^。？?！!\s])/g, '$1？') // 문장부호 없이 이어진 질문
+    .split(/(?<=[。？?！!])|\s+/).map((s) => s.trim()).filter(Boolean);
+  const qs = parts.filter((p) => /(か|？|\?)[。？?！!]*$/.test(p));
+  return qs.length >= 2 ? qs.slice(0, 3) : [];
+}
+// 질문이 여러 개면 질문마다 답 3개씩을 동시에 만든다. 걸리는 시간은 하나일 때와 비슷하다.
+async function replies(data) {
+  const qs = STUDIO ? splitQuestions(data.ja) : [];
+  if (!qs.length) return repliesOne(data);
+  const groups = await Promise.all(qs.map(async (q) => {
+    const [topic, list] = await Promise.all([
+      translate(q, 'ja', 'ko', data.scene).catch(() => q),
+      repliesOne({ ja: q, ko: '', scene: data.scene, history: data.history }),
+    ]);
+    return list.map((x) => ({ ...x, topic }));
+  }));
+  return groups.flat();
+}
+
+async function repliesOne({ ja, ko, scene, history }) {
   if (!STUDIO) return [
     { ko: '네, 같이 계산해 주세요', ja: 'はい、一緒でお願いします', yomi: 'はい、 いっしょで おねがいします' },
     { ko: '아니요, 따로 계산해 주세요', ja: 'いいえ、別々でお願いします', yomi: 'いいえ、 べつべつで おねがいします' },
@@ -188,7 +210,7 @@ async function replies({ ja, ko, scene, history }) {
   // 빠른 길: 읽는 법 없이 「일본어 | 한국어 뜻」 3줄만 받는다(글자 수가 줄어 빨라진다). 읽는 법은 따로 붙인다.
   try {
     const fast = system.replace(/- ko에는[\s\S]*$/, '') +
-      '- 출력은 정확히 3줄. 각 줄은 「일본어 문장 | 한국어 뜻」 형식으로만 쓴다. 번호·설명·따옴표·읽는 법은 쓰지 않는다.';
+      '- 출력은 정확히 3줄. 각 줄은 「일본어 문장 | 한국어 뜻」 형식으로만 쓴다. 뜻은 반드시 한국어로 쓴다. 번호·설명·따옴표·읽는 법은 쓰지 않는다.';
     const lines = (await chat(fast, user, 220)).split('\n')
       .map((l) => l.replace(/^[\s\-*\d.)]+/, '').split('|').map((s) => s.trim().replace(/^[「"']|[」"']$/g, '')))
       .filter((p) => p.length >= 2 && /[぀-ヿ一-鿿]/.test(p[0]) && p[1]);

@@ -96,3 +96,5 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 10px; }
 .entry:last-child .eja { font-size: 15px; }
 .entry .wait { opacity: .55; }
 #cards { margin-top: 4px; }
+.topic { font-size: 14px; font-weight: 800; color: #444a57; margin: 8px 2px 0; }
+.topic:first-child { margin-top: 0; }

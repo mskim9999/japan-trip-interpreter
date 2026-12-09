@@ -113,7 +113,17 @@ async function finishThem(ja, koKnown, startedAt) {
   const { replies } = await post('/api/replies', { ja, ko: koKnown || '', scene, history: past });
   if (my !== seq) return; // 그사이 새 문장이 끝났으면 새 문장의 답변만 보여 준다
   $('cards').innerHTML = '';
-  replies.forEach((r, i) => $('cards').appendChild(cardEl(r, 'c' + (i + 1))));
+  // 상대 말에 내용이 여러 개면 내용별로 제목을 달아 3개씩 보여 준다
+  const many = new Set(replies.map((r) => r.topic || '')).size > 1;
+  let topic = null, n = 0;
+  replies.forEach((r) => {
+    if (many && r.topic !== topic) {
+      topic = r.topic; n = 0;
+      const h = document.createElement('div'); h.className = 'topic'; h.textContent = topic;
+      $('cards').appendChild(h);
+    }
+    $('cards').appendChild(cardEl(r, 'c' + ((n++ % 3) + 1)));
+  });
   status(who ? '듣는 중…' : ''); toBottom();
 }
 
